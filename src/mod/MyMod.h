@@ -1,30 +1,83 @@
-#pragma once
 
-#include <optional>
+#include "mod/MyMod.h"
 
-#include "mod/Config.h"
+#include <filesystem>
 
 #include <pl/Mod.hpp>
 
 namespace clange_me {
 
-class ClangeMeMod {
-  public:
-    static ClangeMeMod &instance();
+ClangeMeMod &ClangeMeMod::instance() {
+    static ClangeMeMod instance;
+    return instance;
+}
 
-    ClangeMeMod();
+ClangeMeMod::ClangeMeMod() : mSelf(*ll::mod::NativeMod::current()) {}
 
-    [[nodiscard]] ll::mod::NativeMod &getSelf() const { return mSelf; }
+bool ClangeMeMod::load() {
+    auto &self = getSelf();
+    self.getLogger().debug("Loading...");
 
-    bool load();
-    bool enable();
-    bool disable();
-    bool unload();
+    std::error_code ec;
+    std::filesystem::create_directories(self.getDataDir(), ec);
+    if (ec) {
+        self.getLogger().error("Failed to create data directory {}: {}",
+                               self.getDataDir().string(), ec.message());
+        return false;
+    }
 
-  private:
-    ll::mod::NativeMod &mSelf;
-    ModConfig mConfig;
-    std::optional<pl::config::ConfigFile<ModConfig>> mConfigFile;
-};
+    std::filesystem::create_directories(self.getConfigDir(), ec);
+    if (ec) {
+        self.getLogger().error("Failed to create config directory {}: {}",
+                               self.getConfigDir().string(), ec.message());
+        return false;
+    }
+
+    mConfigFile.emplace();
+    if (!mConfigFile->load()) {
+        self.getLogger().warn("Failed to load typed config");
+        return false;
+    }
+
+    mConfig = mConfigFile->value();
+
+    self.getLogger().info("Loaded {} from {}", self.getName(),
+                          self.getModDir().string());
+    return true;
+}
+
+bool ClangeMeMod::enable() {
+    auto &self = getSelf();
+    self.getLogger().debug("Enabling...");
+
+    if (!mConfig.enabled) {
+        self.getLogger().info("clange_me is disabled by config");
+        return true;
+    }
+
+    mConfig.message = "Native lifecycle reached enable()";
+
+    if (mConfigFile) {
+        mConfigFile->value().message = mConfig.message;
+
+        if (!mConfigFile->save()) {
+            self.getLogger().warn("Failed to save lifecycle confirmation");
+        }
+    }
+
+    self.getLogger().info("Config message: {}", mConfig.message);
+    return true;
+}
+
+bool ClangeMeMod::disable() {
+    getSelf().getLogger().debug("Disabling...");
+    return true;
+}
+
+bool ClangeMeMod::unload() {
+    getSelf().getLogger().debug("Unloading...");
+    mConfigFile.reset();
+    return true;
+}
 
 } // namespace clange_me
